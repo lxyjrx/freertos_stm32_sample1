@@ -1,1 +1,6 @@
 # freertos_stm32_sample1
+
+工程注意事项
+
+1. project/sim_boot_app.dbg是一个调试器配置初始化脚本，用于软件仿真环境下boot和app联调
+2. 
