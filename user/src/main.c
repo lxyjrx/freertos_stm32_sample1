@@ -20,11 +20,9 @@
 #define BIT_SENSOR3_READY  (1 << 5)
 
 
-EventGroupHandle_t eventgroup;
+EventGroupHandle_t s_eventgroup_handle;
 
-xTaskHandle handler;
-
-
+xTaskHandle s_handler;
 
 void vApplicationTickHook( void )
 {
@@ -48,7 +46,7 @@ void TIM6_IRQHandler(void)
     portBASE_TYPE HigherPriorityTaskWoken = pdFALSE;
 
     /* 把置位操作交给 FreeRTOS 守护任务，也就是定时器服务任务执行 */
-    xEventGroupSetBitsFromISR(eventgroup, BIT_DEVICE_READY, &HigherPriorityTaskWoken);
+    xEventGroupSetBitsFromISR(s_eventgroup_handle, BIT_DEVICE_READY, &HigherPriorityTaskWoken);
     
     if(HigherPriorityTaskWoken == pdTRUE)
     {
@@ -106,7 +104,7 @@ static void sensor1_task(void *pvParameters)
     for( ;; )
     {
         printf("sensor1 job finished\n");
-        xEventGroupSetBits(eventgroup, BIT_SENSOR1_READY);
+        xEventGroupSetBits(s_eventgroup_handle, BIT_SENSOR1_READY);
         
         xTaskDelayUntil(&xLastWakeTime, ticks_to_wait);
     }
@@ -121,7 +119,7 @@ static void sensor2_task(void *pvParameters)
     for( ;; )
     {
         printf("sensor2 job finished\n");
-        xEventGroupSetBits(eventgroup, BIT_SENSOR2_READY);
+        xEventGroupSetBits(s_eventgroup_handle, BIT_SENSOR2_READY);
         
         xTaskDelayUntil(&xLastWakeTime, ticks_to_wait);
     }
@@ -136,14 +134,14 @@ static void sensor3_task(void *pvParameters)
     for( ;; )
     {
         printf("sensor3 job finished\n");
-        xEventGroupSetBits(eventgroup, BIT_SENSOR3_READY);
+        xEventGroupSetBits(s_eventgroup_handle, BIT_SENSOR3_READY);
         
         xTaskDelayUntil(&xLastWakeTime, ticks_to_wait);
     }
 }
 
 //多事件同步任务
-static void handler_task(void * pvParameters)
+static void s_handler_task(void * pvParameters)
 {    
     portTickType xLastWakeTime = xTaskGetTickCount();
     TickType_t ticks_to_wait = pdMS_TO_TICKS(600);  //1000ms
@@ -152,7 +150,7 @@ static void handler_task(void * pvParameters)
     for (;;)
     {
         /* 多任务完成后，统一触发后续处理 */
-        uxBits = xEventGroupWaitBits(eventgroup, 
+        uxBits = xEventGroupWaitBits(s_eventgroup_handle, 
                                      BIT_SENSOR1_READY|BIT_SENSOR2_READY|BIT_SENSOR3_READY|BIT_DEVICE_READY,
                                      pdTRUE, pdTRUE, ticks_to_wait);
 
@@ -179,8 +177,8 @@ int main(void)
     SoftIRQ_Init(); //初始化软中断
 
     //创建一个事件组
-    eventgroup = xEventGroupCreate();
-    if(eventgroup != NULL)
+    s_eventgroup_handle = xEventGroupCreate();
+    if(s_eventgroup_handle != NULL)
     {
         xTaskCreate(swirq_trig_task, "swirq_trig", 150, NULL, 1, NULL);
         
@@ -188,7 +186,7 @@ int main(void)
         xTaskCreate(sensor2_task, "sensor2", 150, NULL, 1, NULL);        
         xTaskCreate(sensor3_task, "sensor3", 150, NULL, 1, NULL);
         
-        xTaskCreate(handler_task, "handler", 150, NULL, 2, &handler);
+        xTaskCreate(s_handler_task, "s_handler", 150, NULL, 2, &s_handler);
 
         //启动调度器
         vTaskStartScheduler();
