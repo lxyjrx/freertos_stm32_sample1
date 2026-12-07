@@ -170,6 +170,8 @@ int main(void)
 {
     //设置NVIC中断优先级分组为组4
     NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4);
+    int a = 1;
+    printf("a = %d\n", a);
     //UART_Init();
     //OS init
     //......
