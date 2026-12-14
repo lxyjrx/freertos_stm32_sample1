@@ -3,26 +3,25 @@
 #include <stdlib.h>
 
 #include "stm32f10x.h"
+#include "stm32f10x_dma.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
 #include "semphr.h"
-#include "event_groups.h"
+#include "stream_buffer.h"
 
+#include "uart.h"
+#include "gpio.h"
 
-#define BIT_DATA_READY    (1 << 0)
-#define BIT_TX_DONE       (1 << 1)
-#define BIT_DEVICE_READY  (1 << 2)
+SemaphoreHandle_t xBinarySemaphore = NULL;
 
-#define BIT_SENSOR1_READY  (1 << 3)
-#define BIT_SENSOR2_READY  (1 << 4)
-#define BIT_SENSOR3_READY  (1 << 5)
+StreamBufferHandle_t sb;
+#define STREAM_BUFFER_LEN   256
+#define DATA_BUFSIZE    100
 
+xTaskHandle adc_task_handle;
 
-EventGroupHandle_t s_eventgroup_handle;
-
-xTaskHandle s_handler;
 
 void vApplicationTickHook( void )
 {
@@ -43,15 +42,7 @@ void TIM6_IRQHandler(void)
     // 纯软中断没有外设标志位，NVIC 挂起位在进入 ISR 时由硬件自动清除，
     // 不需要也不能去清任何外设标志（如 TIM_ClearITPendingBit 没必要调用）    
     // 软中断只做"短小精悍"的事：置标志、发信号量，耗时逻辑留给任务/主循环
-    portBASE_TYPE HigherPriorityTaskWoken = pdFALSE;
-
-    /* 把置位操作交给 FreeRTOS 守护任务，也就是定时器服务任务执行 */
-    xEventGroupSetBitsFromISR(s_eventgroup_handle, BIT_DEVICE_READY, &HigherPriorityTaskWoken);
     
-    if(HigherPriorityTaskWoken == pdTRUE)
-    {
-        portYIELD_FROM_ISR(HigherPriorityTaskWoken);
-    }
 }
 
 void SoftIRQ_Init(void)
@@ -95,73 +86,98 @@ static void swirq_trig_task(void *pvParameters)
     }
 }
 
-//负责置位事件位的任务
-static void sensor1_task(void *pvParameters)
-{    
-    portTickType xLastWakeTime = xTaskGetTickCount();    
-    TickType_t ticks_to_wait = pdMS_TO_TICKS(500);  //500ms
+/* 串口处理任务 */
+static void serial_task(void *pvParameters)
+{
+    uint8_t data_buf[RX_BUF_SIZE];
+    TickType_t stream_buf_wait_ticks = pdMS_TO_TICKS(100);
+    uint8_t data_len;
     
     for( ;; )
     {
-        printf("sensor1 job finished\n");
-        xEventGroupSetBits(s_eventgroup_handle, BIT_SENSOR1_READY);
+        xSemaphoreTake(xBinarySemaphore, portMAX_DELAY);
+
+        //串口回显
+        rx_len--;
+        rx_dma_buf[rx_len++] = '\r';
+        rx_dma_buf[rx_len++] = '\n';
+        UART1_DMA_Send(rx_dma_buf, rx_len);
+
+        //处理数据
+        rx_dma_buf[rx_len-2] = '\0';
+        memcpy(data_buf, rx_dma_buf, --rx_len);
+    	data_len = xStreamBufferSend(sb, data_buf, rx_len, stream_buf_wait_ticks);
+        printf("11111111111\n");
+
+        //清理工作
+        memset(rx_dma_buf, 0x00, RX_BUF_SIZE);
+        rx_len = 0;
+
+        uart1_restart_receive();
+    }
+}
+
+/**
+  * @brief  Function implementing the defaultTask thread.
+  * @param  argument: Not used
+  * @retval None
+  */
+
+#define FLAG_START_ADC   0x01
+#define FLAG_STOP_ADC    0x02
+void parse_uartcmd(void *buf)
+{
+    uint8_t *cmd = (uint8_t *)buf;    
+    
+    if(!strncmp(cmd, "startadc", strlen("startadc")))
+    {
+        printf("44444444444444444\n");        
+        xTaskNotify(adc_task_handle, FLAG_START_ADC, eSetBits);
+    }
+    else if(!strncmp(cmd, "endadc", strlen("endadc")))
+    {
+        xTaskNotify(adc_task_handle, FLAG_STOP_ADC, eSetBits);
+    }
+    else if(!strncmp(cmd, "unit test", strlen("unit test")))
+    {
         
-        xTaskDelayUntil(&xLastWakeTime, ticks_to_wait);
     }
 }
 
 //负责置位事件位的任务
-static void sensor2_task(void *pvParameters)
+static void cmdparse_task(void *pvParameters)
 {    
-    portTickType xLastWakeTime = xTaskGetTickCount();    
-    TickType_t ticks_to_wait = pdMS_TO_TICKS(500);  //500ms
-    
-    for( ;; )
-    {
-        printf("sensor2 job finished\n");
-        xEventGroupSetBits(s_eventgroup_handle, BIT_SENSOR2_READY);
-        
-        xTaskDelayUntil(&xLastWakeTime, ticks_to_wait);
-    }
-}
+    uint8_t data_buf[DATA_BUFSIZE] = {0};
+    uint8_t data_len = 0;
 
-//负责置位事件位的任务
-static void sensor3_task(void *pvParameters)
-{    
-    portTickType xLastWakeTime = xTaskGetTickCount();    
-    TickType_t ticks_to_wait = pdMS_TO_TICKS(500);  //500ms
-    
-    for( ;; )
+    for(;;)
     {
-        printf("sensor3 job finished\n");
-        xEventGroupSetBits(s_eventgroup_handle, BIT_SENSOR3_READY);
-        
-        xTaskDelayUntil(&xLastWakeTime, ticks_to_wait);
-    }
-}
-
-//多事件同步任务
-static void s_handler_task(void * pvParameters)
-{    
-    portTickType xLastWakeTime = xTaskGetTickCount();
-    TickType_t ticks_to_wait = pdMS_TO_TICKS(600);  //1000ms
-    EventBits_t uxBits;
-    
-    for (;;)
-    {
-        /* 多任务完成后，统一触发后续处理 */
-        uxBits = xEventGroupWaitBits(s_eventgroup_handle, 
-                                     BIT_SENSOR1_READY|BIT_SENSOR2_READY|BIT_SENSOR3_READY|BIT_DEVICE_READY,
-                                     pdTRUE, pdTRUE, ticks_to_wait);
-
-        if((uxBits & (BIT_SENSOR1_READY|BIT_SENSOR2_READY|BIT_SENSOR3_READY|BIT_DEVICE_READY))
-            == (BIT_SENSOR1_READY|BIT_SENSOR2_READY|BIT_SENSOR3_READY|BIT_DEVICE_READY))
-        {            
-            printf("all job finished, next to do something\n");
-        }
-        else
+    	data_len = xStreamBufferReceive(sb, data_buf, DATA_BUFSIZE, portMAX_DELAY);
+        printf("2222222222222222\n");
+        if(data_buf[data_len-1] == '\0')    
         {
-            printf("time out due to Some job hasn't been finished!!!\n");
+            printf("33333333333333\n");
+            parse_uartcmd(data_buf);
+        }
+    }
+}
+
+//
+void adc_task(void *pvParameters)
+{
+    uint32_t value;
+
+    for(;;)
+    {        
+        xTaskNotifyWaitIndexed(0, 0, FLAG_START_ADC|FLAG_STOP_ADC, &value, portMAX_DELAY);
+        printf("555555555555555\n");
+        if ((value & FLAG_START_ADC) != 0)
+        {
+            printf("收到ADC启动命令\n");
+        }
+        if ((value & FLAG_STOP_ADC) != 0)
+        {
+           printf("收到ADC暂停命令\n");
         }
     }
 }
@@ -170,29 +186,33 @@ int main(void)
 {
     //设置NVIC中断优先级分组为组4
     NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4);
-    int a = 1;
-    printf("a = %d\n", a);
-    //UART_Init();
+
+    UART_Init();
     //OS init
     //......
     //printf("1234567890\n");
-    SoftIRQ_Init(); //初始化软中断
+    //SoftIRQ_Init(); //初始化软中断
 
-    //创建一个事件组
-    s_eventgroup_handle = xEventGroupCreate();
-    if(s_eventgroup_handle != NULL)
+    xBinarySemaphore = xSemaphoreCreateBinary();
+    if(xBinarySemaphore == NULL)
     {
-        xTaskCreate(swirq_trig_task, "swirq_trig", 150, NULL, 1, NULL);
-        
-        xTaskCreate(sensor1_task, "sensor1", 150, NULL, 1, NULL);
-        xTaskCreate(sensor2_task, "sensor2", 150, NULL, 1, NULL);        
-        xTaskCreate(sensor3_task, "sensor3", 150, NULL, 1, NULL);
-        
-        xTaskCreate(s_handler_task, "s_handler", 150, NULL, 2, &s_handler);
-
-        //启动调度器
-        vTaskStartScheduler();
+        printf("create binary semaphore failed!!!\n");
     }
+
+    sb = xStreamBufferCreate(STREAM_BUFFER_LEN, 1);
+    if(sb == NULL)
+    {
+        printf("create stream buffer failed!!!\n");
+    }
+    
+    //xTaskCreate(swirq_trig_task, "swirq_trig", 150, NULL, 1, NULL);
+    
+    xTaskCreate(serial_task,  "serial",     150, NULL, 2, NULL);
+    xTaskCreate(cmdparse_task,"cmd parse",  150, NULL, 1, NULL);        
+    xTaskCreate(adc_task,     "adc",        150, NULL, 1, &adc_task_handle);
+
+    //启动调度器
+    vTaskStartScheduler();
 
     while(1)
     {
