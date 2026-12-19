@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 #include "stm32f10x.h"
 #include "stm32f10x_dma.h"
@@ -11,17 +12,19 @@
 #include "semphr.h"
 #include "stream_buffer.h"
 
-#include "uart.h"
-#include "gpio.h"
 
-SemaphoreHandle_t xBinarySemaphore = NULL;
+#include "device.h"
 
-StreamBufferHandle_t sb;
+SemaphoreHandle_t g_xBinarySemaphore = NULL;
+
+StreamBufferHandle_t g_sb;
 #define STREAM_BUFFER_LEN   256
 #define DATA_BUFSIZE    100
 
-xTaskHandle adc_task_handle;
 
+
+xTaskHandle g_adc_task_handle;
+xTaskHandle g_motor_task_handle;
 
 void vApplicationTickHook( void )
 {
@@ -86,90 +89,14 @@ static void swirq_trig_task(void *pvParameters)
     }
 }
 
-/* 串口处理任务 */
-static void serial_task(void *pvParameters)
-{
-    uint8_t data_buf[RX_BUF_SIZE];
-    TickType_t stream_buf_wait_ticks = pdMS_TO_TICKS(100);
-    uint8_t data_len;
-    
-    for( ;; )
-    {
-        xSemaphoreTake(xBinarySemaphore, portMAX_DELAY);
-
-        //串口回显
-        rx_len--;
-        rx_dma_buf[rx_len++] = '\r';
-        rx_dma_buf[rx_len++] = '\n';
-        UART1_DMA_Send(rx_dma_buf, rx_len);
-
-        //处理数据
-        rx_dma_buf[rx_len-2] = '\0';
-        memcpy(data_buf, rx_dma_buf, --rx_len);
-    	data_len = xStreamBufferSend(sb, data_buf, rx_len, stream_buf_wait_ticks);
-        printf("11111111111\n");
-
-        //清理工作
-        memset(rx_dma_buf, 0x00, RX_BUF_SIZE);
-        rx_len = 0;
-
-        uart1_restart_receive();
-    }
-}
-
-/**
-  * @brief  Function implementing the defaultTask thread.
-  * @param  argument: Not used
-  * @retval None
-  */
-
-#define FLAG_START_ADC   0x01
-#define FLAG_STOP_ADC    0x02
-void parse_uartcmd(void *buf)
-{
-    uint8_t *cmd = (uint8_t *)buf;    
-    
-    if(!strncmp(cmd, "startadc", strlen("startadc")))
-    {
-        printf("44444444444444444\n");        
-        xTaskNotify(adc_task_handle, FLAG_START_ADC, eSetBits);
-    }
-    else if(!strncmp(cmd, "endadc", strlen("endadc")))
-    {
-        xTaskNotify(adc_task_handle, FLAG_STOP_ADC, eSetBits);
-    }
-    else if(!strncmp(cmd, "unit test", strlen("unit test")))
-    {
-        
-    }
-}
-
-//负责置位事件位的任务
-static void cmdparse_task(void *pvParameters)
-{    
-    uint8_t data_buf[DATA_BUFSIZE] = {0};
-    uint8_t data_len = 0;
-
-    for(;;)
-    {
-    	data_len = xStreamBufferReceive(sb, data_buf, DATA_BUFSIZE, portMAX_DELAY);
-        printf("2222222222222222\n");
-        if(data_buf[data_len-1] == '\0')    
-        {
-            printf("33333333333333\n");
-            parse_uartcmd(data_buf);
-        }
-    }
-}
-
 //
 void adc_task(void *pvParameters)
 {
     uint32_t value;
-
+    
     for(;;)
     {        
-        xTaskNotifyWaitIndexed(0, 0, FLAG_START_ADC|FLAG_STOP_ADC, &value, portMAX_DELAY);
+        xTaskNotifyWaitIndexed(1, 0, FLAG_START_ADC|FLAG_STOP_ADC, &value, portMAX_DELAY);
         printf("555555555555555\n");
         if ((value & FLAG_START_ADC) != 0)
         {
@@ -188,28 +115,33 @@ int main(void)
     NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4);
 
     UART_Init();
+    TimerInit();
+    ADVANCE_TIM_Init();
+
     //OS init
     //......
     //printf("1234567890\n");
     //SoftIRQ_Init(); //初始化软中断
 
-    xBinarySemaphore = xSemaphoreCreateBinary();
-    if(xBinarySemaphore == NULL)
+    g_xBinarySemaphore = xSemaphoreCreateBinary();
+    if(g_xBinarySemaphore == NULL)
     {
         printf("create binary semaphore failed!!!\n");
     }
 
-    sb = xStreamBufferCreate(STREAM_BUFFER_LEN, 1);
-    if(sb == NULL)
+    g_sb = xStreamBufferCreate(STREAM_BUFFER_LEN, 1);
+    if(g_sb == NULL)
     {
         printf("create stream buffer failed!!!\n");
     }
+
     
     //xTaskCreate(swirq_trig_task, "swirq_trig", 150, NULL, 1, NULL);
     
     xTaskCreate(serial_task,  "serial",     150, NULL, 2, NULL);
     xTaskCreate(cmdparse_task,"cmd parse",  150, NULL, 1, NULL);        
-    xTaskCreate(adc_task,     "adc",        150, NULL, 1, &adc_task_handle);
+    xTaskCreate(adc_task,     "adc",        150, NULL, 1, &g_adc_task_handle);
+    xTaskCreate(motor_task,   "motor",      150, NULL, 1, &g_motor_task_handle);
 
     //启动调度器
     vTaskStartScheduler();

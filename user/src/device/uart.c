@@ -13,15 +13,15 @@
 
 /* 发送缓冲区 */
 #define TX_BUF_SIZE  256
-uint8_t tx_buffer[TX_BUF_SIZE];
-static uint16_t send_counter = 0;
-volatile uint8_t tx_busy_flag = 0; // 发送忙标志
+uint8_t g_tx_buffer[TX_BUF_SIZE];
+static uint16_t s_send_counter = 0;
+volatile uint8_t g_tx_busy_flag = 0; // 发送忙标志
 /* 串口接收DMA缓存 */
 #define RX_BUF_SIZE  256
-uint8_t rx_dma_buf[RX_BUF_SIZE];      // DMA 搬运的目标缓冲区
+uint8_t g_rx_dma_buf[RX_BUF_SIZE];      // DMA 搬运的目标缓冲区
 volatile uint16_t rx_len = 0;         // 记录本次接收到的数据长度
 
-static void UART_GPIO_Config(void)
+static void uart_gpio_config(void)
 {
     GPIO_InitTypeDef GPIO_InitStructure;
 
@@ -59,7 +59,7 @@ static void UART_GPIO_Config(void)
 //    USART_Cmd(USART1,ENABLE);
 //}
 
-static void UART_Config(void)
+static void uart_config(void)
 {
     NVIC_InitTypeDef NVIC_InitStructure;
     DMA_InitTypeDef DMA_InitStructure;
@@ -118,14 +118,13 @@ void USART1_IRQHandler(void)
 		rx_len = RX_BUF_SIZE - DMA_GetCurrDataCounter(DMA1_Channel5);
 
         /* 数据处理或发信号量通知任务 */
-        xSemaphoreGiveFromISR(xBinarySemaphore, &HigherPriorityTaskWoken);
+        xSemaphoreGiveFromISR(g_xBinarySemaphore, &HigherPriorityTaskWoken);
         if(HigherPriorityTaskWoken == pdTRUE)
         {
             portYIELD_FROM_ISR(HigherPriorityTaskWoken);
         }
 
     } 
-    #if 1
     else if (USART_GetITStatus(USART1, USART_IT_TC) != RESET)   //判断是否是 UART 发送完成中断
     {
         /* 1. 清除 UART 的 TC 中断标志 */
@@ -136,31 +135,30 @@ void USART1_IRQHandler(void)
         
         /* 3. 此时数据真正从引脚发完了，执行你的业务逻辑
               比如：通知 FreeRTOS 任务等 */
-        tx_busy_flag = 0;
+        g_tx_busy_flag = 0;
     }
-    #endif
 } 
 
 void UART1_DMA_Send(uint8_t *str, uint16_t len)
 {
-    if (len == 0 || len > sizeof(tx_buffer)) return;
+    if (len == 0 || len > sizeof(g_tx_buffer)) return;
 
     /* 等待上一次发送完成 */
-    while (tx_busy_flag == 1);
+    while (g_tx_busy_flag == 1);
     
-    send_counter = 0;
+    s_send_counter = 0;
     
     while(*str != '\n')
     {
-        tx_buffer[send_counter++] = *str;
+        g_tx_buffer[s_send_counter++] = *str;
         str++;
     }
-    tx_buffer[send_counter++] = '\n';
+    g_tx_buffer[s_send_counter++] = '\n';
 
-    tx_busy_flag = 1; // 标记为忙
+    g_tx_busy_flag = 1; // 标记为忙
 
     //设置传输数据长度
-	DMA_SetCurrDataCounter(DMA1_Channel4, send_counter);
+	DMA_SetCurrDataCounter(DMA1_Channel4, s_send_counter);
     //使能通道4
 	DMA_Cmd(DMA1_Channel4, ENABLE);
     
@@ -176,46 +174,8 @@ void uart1_restart_receive(void)
 
 void UART_Init(void)
 {
-    UART_GPIO_Config();
-
-    DMA_Config();
-    UART_Config();
+    uart_gpio_config();
+    uart_dma_config();
+    uart_config();
 }
 
-//__ASM (".global __use_no_semihosting");  
-//typedef struct __FILE 
-//{ int handle; /* Add whatever you need here */ 
-//}FILE;
-
-//void _sys_exit(int return_code)  
-//{  
-//label:  
-//    goto label;  /* endless loop */  
-//}  
-
-
-//#if 0
-//int fputc(int ch, FILE * f)
-//{
-
-//    while(USART_GetFlagStatus(USART1, USART_FLAG_TXE)==RESET);
-//    USART_SendData(USART1, ch);
-//    return ch;
-//}
-//#else
-//int fputc(int ch, FILE * f)
-//{
-//    Uart_Send_Buffer[send_counter++] = (uint8_t)ch;
-//    if(send_counter > UART_TX_LEN)
-//    {
-//        send_counter = 0;
-//    }
-//    
-//    return ch;
-//}
-//#endif
-
-//void _ttywrch(int c)  
-//{  
-//    fputc(c, 0);  
-//} 

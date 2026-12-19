@@ -81,6 +81,8 @@ extern uint32_t SystemCoreClock;
 #define configUSE_NEWLIB_REENTRANT            0
 #define configUSE_CO_ROUTINES                 0
 #define configUSE_FREERTOS                    1
+#define configTASK_NOTIFICATION_ARRAY_ENTRIES 2
+
 
 /* Constants provided for debugging and optimisation assistance. */
 #define configCHECK_FOR_STACK_OVERFLOW        2

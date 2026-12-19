@@ -313,7 +313,7 @@
           </ArmAdsMisc>
           <Cads>
             <interw>1</interw>
-            <Optim>2</Optim>
+            <Optim>3</Optim>
             <oTime>0</oTime>
             <SplitLS>0</SplitLS>
             <OneElfS>1</OneElfS>
@@ -339,7 +339,7 @@
               <MiscControls></MiscControls>
               <Define>STM32F10X_HD,USE_STDPERIPH_DRIVER</Define>
               <Undefine></Undefine>
-              <IncludePath>..\freertos_code\include;..\freertos_code\portable\GCC\ARM_CM3;..\fwlib\CMSIS\Core\Include;..\fwlib\device\Include;..\fwlib\device\StdPeriph_Driver;..\user\include;..\fwlib\device\StdPeriph_Driver\inc;..\user\include</IncludePath>
+              <IncludePath>..\freertos_code\include;..\freertos_code\portable\GCC\ARM_CM3;..\fwlib\CMSIS\Core\Include;..\fwlib\device\Include;..\fwlib\device\StdPeriph_Driver;..\fwlib\device\StdPeriph_Driver\inc;..\user\include;..\user\src\task\include;..\user\src\device\include</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -386,27 +386,52 @@
             <File>
               <FileName>main.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\user\src\main.c</FilePath>
+              <FilePath>..\user\src\task\main.c</FilePath>
             </File>
             <File>
-              <FileName>debugprint.c</FileName>
+              <FileName>task_adc.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\user\src\debugprint.c</FilePath>
+              <FilePath>..\user\src\task\task_adc.c</FilePath>
+            </File>
+            <File>
+              <FileName>task_motor.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\user\src\task\task_motor.c</FilePath>
+            </File>
+            <File>
+              <FileName>task_uart.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\user\src\task\task_uart.c</FilePath>
+            </File>
+            <File>
+              <FileName>advanced_tim.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\user\src\device\advanced_tim.c</FilePath>
             </File>
             <File>
               <FileName>dma.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\user\src\dma.c</FilePath>
+              <FilePath>..\user\src\device\dma.c</FilePath>
             </File>
             <File>
-              <FileName>gpio.c</FileName>
+              <FileName>motor.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\user\src\gpio.c</FilePath>
+              <FilePath>..\user\src\device\motor.c</FilePath>
+            </File>
+            <File>
+              <FileName>tim.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\user\src\device\tim.c</FilePath>
             </File>
             <File>
               <FileName>uart.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\user\src\uart.c</FilePath>
+              <FilePath>..\user\src\device\uart.c</FilePath>
+            </File>
+            <File>
+              <FileName>debugprint.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\user\src\bios\debugprint.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -442,6 +467,11 @@
               <FileName>stm32f10x_rcc.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\fwlib\device\StdPeriph_Driver\src\stm32f10x_rcc.c</FilePath>
+            </File>
+            <File>
+              <FileName>stm32f10x_tim.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\fwlib\device\StdPeriph_Driver\src\stm32f10x_tim.c</FilePath>
             </File>
           </Files>
         </Group>

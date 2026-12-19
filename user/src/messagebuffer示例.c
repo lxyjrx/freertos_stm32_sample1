@@ -51,7 +51,7 @@ void TIM6_IRQHandler(void)
     {
         irq_count = 0;
     }
-    xStreamBufferSendFromISR(mb_handle, (const void *)&msg, sizeof(msg), &HigherPriorityTaskWoken);
+    xMessageBufferSendFromISR(mb_handle, (const void *)&msg, sizeof(msg), &HigherPriorityTaskWoken);
 
     if(HigherPriorityTaskWoken == pdTRUE)
     {
@@ -76,6 +76,7 @@ void SoftIRQ_Init(void)
     NVIC_Init(&NVIC_InitStruct);
 }
 
+/* 软件触发中断 */
 void SoftIRQ_Trigger(void)
 {
     // 置 TIM6 的挂起位 → 当前指令执行完即进入 ISR
@@ -85,6 +86,7 @@ void SoftIRQ_Trigger(void)
     NVIC_SetPendingIRQ(TIM6_IRQn);   // 内核级函数，CMSIS 提供
 }
 
+/* 软中断产生任务 */
 static void swirq_trig_task(void *pvParameters)
 {
     portTickType xLastWakeTime = xTaskGetTickCount();
@@ -98,30 +100,31 @@ static void swirq_trig_task(void *pvParameters)
     }
 }
 
-//处理消息的任务
+#define MAX_RECE_MSG_COUNT   10
+/* 消息处理任务 */
 static void msg_handler(void * pvParameters)
 {    
-    portTickType xLastWakeTime = xTaskGetTickCount();
-    TickType_t ticks_to_wait = pdMS_TO_TICKS(200);  //200ms
-    CtrlMsg_t msg_buf[10] = {0};    //最多缓存10个消息
+    //portTickType xLastWakeTime = xTaskGetTickCount();
+    //TickType_t ticks_to_wait = pdMS_TO_TICKS(200);  //200ms
+    CtrlMsg_t msg_buf[MAX_RECE_MSG_COUNT] = {0};    //最多缓存10个消息
     size_t len;
     
     for (;;)
     {
-        for(int i=0; i<5; i++)
+        for(int i=0; i<MAX_RECE_MSG_COUNT; i++)
         {   
-            len = xMessageBufferReceive(mb_handle, (void *)(msg_buf+i), sizeof(msg_buf), 0);
+            len = xMessageBufferReceive(mb_handle, (void *)(msg_buf+i), sizeof(msg_buf), portMAX_DELAY);
             if(len > 0)
             {                    
                 printf("len:%d, cmd:%#x, value:%#x\n", (int)len, msg_buf[i].cmd, msg_buf[i].value);
             }
-            else
+            else    //接收缓冲区不够大会直接返回0,并死循环
             {
-                printf("no msg!!!\n");
+                printf("rece buf size not enough!!!\n");
             }
         }
 
-        xTaskDelayUntil(&xLastWakeTime, ticks_to_wait);
+        //xTaskDelayUntil(&xLastWakeTime, ticks_to_wait);
     }
 }
 
@@ -149,6 +152,10 @@ int main(void)
             //启动调度器
             vTaskStartScheduler();
         }
+    }
+    else
+    {
+        printf("create msg buffer failed\n");
     }
     
     while(1)

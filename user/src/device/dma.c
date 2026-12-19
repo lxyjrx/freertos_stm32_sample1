@@ -3,37 +3,11 @@
 #include "stm32f10x_dma.h"
 
 #include "uart.h"
-/**
-  * @brief This function handles DMA1 channel4 global interrupt.
-  */
-void DMA1_Channel4_IRQHandler(void)
-{
-    /* 判断是否是 DMA 传输完成中断 */
-    if (DMA_GetITStatus(DMA1_IT_TC4) != RESET)
-    {
-        /* 1. 清除 DMA 的 TC 中断标志 */
-        DMA_ClearITPendingBit(DMA1_IT_TC4);
-        
-        /* 2. 关键一步：DMA 搬完了，现在使能 UART 的 TC 中断，
-              等最后一个字节真正从引脚发完 */
-        
-        DMA_Cmd(DMA1_Channel4, DISABLE);    //软件仿真专门配置
-        USART_ITConfig(USART1, USART_IT_TC, ENABLE);
-    }
-}
-
-/**
-  * @brief This function handles DMA1 channel5 global interrupt.
-  */
-void DMA1_Channel5_IRQHandler(void)
-{
-    
-}
 
 /**
   * Enable DMA controller clock
   */
-void DMA_Config(void)
+void uart_dma_config(void)
 {
     NVIC_InitTypeDef NVIC_InitStructure;
     DMA_InitTypeDef DMA_InitStructure;
@@ -46,7 +20,7 @@ void DMA_Config(void)
 	//外设地址
 	DMA_InitStructure.DMA_PeripheralBaseAddr = (u32)(&USART1->DR);
 	//内存地址
-	DMA_InitStructure.DMA_MemoryBaseAddr = (uint32_t)tx_buffer;
+	DMA_InitStructure.DMA_MemoryBaseAddr = (uint32_t)g_tx_buffer;
 	//dma传输方向单向
 	DMA_InitStructure.DMA_DIR = DMA_DIR_PeripheralDST;
 	//设置DMA在传输时缓冲区的长度
@@ -80,7 +54,7 @@ void DMA_Config(void)
 	//外设地址
 	DMA_InitStructure.DMA_PeripheralBaseAddr = (u32)(&USART1->DR);
 	//内存地址
-	DMA_InitStructure.DMA_MemoryBaseAddr = (uint32_t)rx_dma_buf;
+	DMA_InitStructure.DMA_MemoryBaseAddr = (uint32_t)g_rx_dma_buf;
 	//dma传输方向单向
 	DMA_InitStructure.DMA_DIR = DMA_DIR_PeripheralSRC;
 	//设置DMA在传输时缓冲区的长度
@@ -108,5 +82,32 @@ void DMA_Config(void)
 	NVIC_InitStructure.NVIC_IRQChannelSubPriority = 0;
 	NVIC_InitStructure.NVIC_IRQChannelCmd = ENABLE;
 	NVIC_Init(&NVIC_InitStructure);
+}
+
+/**
+  * @brief This function handles DMA1 channel4 global interrupt.
+  */
+void DMA1_Channel4_IRQHandler(void)
+{
+    /* 判断是否是 DMA 传输完成中断 */
+    if (DMA_GetITStatus(DMA1_IT_TC4) != RESET)
+    {
+        /* 1. 清除 DMA 的 TC 中断标志 */
+        DMA_ClearITPendingBit(DMA1_IT_TC4);
+        
+        /* 2. 关键一步：DMA 搬完了，现在使能 UART 的 TC 中断，
+              等最后一个字节真正从引脚发完 */
+        
+        DMA_Cmd(DMA1_Channel4, DISABLE);    //软件仿真专门配置
+        USART_ITConfig(USART1, USART_IT_TC, ENABLE);
+    }
+}
+
+/**
+  * @brief This function handles DMA1 channel5 global interrupt.
+  */
+void DMA1_Channel5_IRQHandler(void)
+{
+    
 }
 
